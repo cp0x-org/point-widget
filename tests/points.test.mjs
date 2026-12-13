@@ -38,6 +38,9 @@ test('editable decimals round-trip without relaxing the source contract', () => 
   assert.equal(editor.amount('.5'), null);
   assert.equal(editor.amount('1e-7'), null);
   assert.equal(editor.editorAmount('.5'), 0.5);
+  assert.equal(editor.editorAmount('1,234,567.50'), 1234567.5);
+  assert.equal(editor.editorAmount('1234,567'), null);
+  assert.equal(editor.amount('1,234,567.50'), null);
   for (const invalid of ['1e4', '5hi', '1,2.3', '.', '-1', '']) assert.equal(editor.editorAmount(invalid), null);
 });
 
@@ -51,6 +54,21 @@ test('same-name source labels follow the ID rather than order', () => {
     const list = holdings(book, readSnapshot({ ...current, points }, wallet));
     for (const row of list) assert.ok(row.displayName.includes(row.id));
   }
+});
+
+test('a generated balance label cannot shadow an actual name', () => {
+  const rows = [
+    { id: '1', name: 'Round', quantity: 1 },
+    { id: '2', name: 'Round', quantity: 1 },
+    { id: '3', name: 'Round · 1', quantity: 1 },
+  ];
+  const labels = (points) =>
+    holdings(bookFromStorage(null, wallet), readSnapshot({ ...current, points }, wallet))
+      .map((r) => [r.id, r.displayName])
+      .sort();
+  const first = labels(rows);
+  assert.equal(new Set(first.map(([, name]) => name)).size, rows.length);
+  assert.deepEqual(first, labels([...rows].reverse()));
 });
 
 const wallet = '0x' + 'a'.repeat(40);

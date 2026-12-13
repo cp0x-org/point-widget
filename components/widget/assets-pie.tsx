@@ -27,6 +27,10 @@ export default function AssetsPie({ data }: AssetsPieProps) {
           ))}
         </Pie>
         <Tooltip
+          isAnimationActive={false}
+          wrapperStyle={{ maxWidth: 'min(15rem, 95%)' }}
+          contentStyle={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}
+          itemStyle={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem' }}
           formatter={(value: number) =>
             `$${value > 0 && value < 0.01 ? value.toLocaleString('en-US', { maximumSignificantDigits: 8 }) : value.toFixed(2)}`
           }

@@ -57,7 +57,10 @@ export function editableAmount(n: number): string {
 
 // Only the interactive editor accepts a leading decimal point.
 export function editorAmount(input: string | number): number | null {
-  return amount(typeof input === 'string' ? input.trim().replace(/^\.(?=\d)/, '0.') : input);
+  if (typeof input !== 'string') return amount(input);
+  const text = input.trim().replace(/^\.(?=\d)/, '0.');
+  const grouped = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(text);
+  return amount(grouped ? text.replace(/,/g, '') : text);
 }
 
 export function manualID(used: Balance[]): string | null {
@@ -203,8 +206,18 @@ export function holdings(book: Book, source: Snapshot | null): Holding[] {
     const key = JSON.stringify([row.origin, row.name]);
     names.set(key, (names.get(key) ?? 0) + 1);
   }
-  for (const row of rows) {
-    if ((names.get(JSON.stringify([row.origin, row.name])) ?? 0) > 1) row.displayName = row.name + ' · ' + row.id;
+  // Reserve real names first. A generated label can coincide with a
+  // literal source name. Use stable ordering independent of the snapshot.
+  const used = new Set(rows.map((row) => JSON.stringify([row.origin, row.name])));
+  const duplicates = rows.filter((row) => (names.get(JSON.stringify([row.origin, row.name])) ?? 0) > 1);
+  duplicates.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  for (const row of duplicates) {
+    const base = row.name + ' · ' + row.id;
+    let candidate = base;
+    let index = 1;
+    while (used.has(JSON.stringify([row.origin, candidate]))) candidate = base + ' (' + ++index + ')';
+    row.displayName = candidate;
+    used.add(JSON.stringify([row.origin, candidate]));
   }
   return rows;
 }

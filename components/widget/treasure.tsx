@@ -35,9 +35,6 @@ const formatInputValue = (value: string): string => {
   return whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (part ? '.' + part : '');
 };
 
-const parseInputValue = (value: string): string =>
-  /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(value) ? value.replace(/,/g, '') : value;
-
 export default function Treasure() {
   const wallet = walletId(process.env.NEXT_PUBLIC_WALLET_ADDRESS);
   if (!wallet)
@@ -256,7 +253,7 @@ export function WalletView({ account }: { account: string }) {
                 type="text"
                 id="projectFDV"
                 value={inputFocused.projectFDV ? projectFDV : formatInputValue(projectFDV)}
-                onChange={(e) => setProjectFDV(parseInputValue(e.target.value))}
+                onChange={(e) => setProjectFDV(e.target.value)}
                 onFocus={() => setInputFocused((prev) => ({ ...prev, projectFDV: true }))}
                 onBlur={() => setInputFocused((prev) => ({ ...prev, projectFDV: false }))}
                 className="w-full p-2 border border-gray-300 rounded-md"
@@ -271,7 +268,7 @@ export function WalletView({ account }: { account: string }) {
                 type="text"
                 id="tokenPercent"
                 value={inputFocused.tokenPercent ? tokenPercent : formatInputValue(tokenPercent)}
-                onChange={(e) => setTokenPercent(parseInputValue(e.target.value))}
+                onChange={(e) => setTokenPercent(e.target.value)}
                 onFocus={() => setInputFocused((prev) => ({ ...prev, tokenPercent: true }))}
                 onBlur={() => setInputFocused((prev) => ({ ...prev, tokenPercent: false }))}
                 className="w-full p-2 border border-gray-300 rounded-md"
@@ -286,7 +283,7 @@ export function WalletView({ account }: { account: string }) {
                 type="text"
                 id="totalPoints"
                 value={inputFocused.totalPoints ? totalPoints : formatInputValue(totalPoints)}
-                onChange={(e) => setTotalPoints(parseInputValue(e.target.value))}
+                onChange={(e) => setTotalPoints(e.target.value)}
                 onFocus={() => setInputFocused((prev) => ({ ...prev, totalPoints: true }))}
                 onBlur={() => setInputFocused((prev) => ({ ...prev, totalPoints: false }))}
                 className="w-full p-2 border border-gray-300 rounded-md"
@@ -337,9 +334,7 @@ export function WalletView({ account }: { account: string }) {
                           <input
                             type="text"
                             value={inputFocused.editFDV ? editValues.fdv : formatInputValue(editValues.fdv)}
-                            onChange={(e) =>
-                              setEditValues((prev) => ({ ...prev, fdv: parseInputValue(e.target.value) }))
-                            }
+                            onChange={(e) => setEditValues((prev) => ({ ...prev, fdv: e.target.value }))}
                             onFocus={() => setInputFocused((prev) => ({ ...prev, editFDV: true }))}
                             onBlur={() => setInputFocused((prev) => ({ ...prev, editFDV: false }))}
                             className="w-full p-1 border border-gray-300 rounded text-sm"
@@ -353,9 +348,7 @@ export function WalletView({ account }: { account: string }) {
                           <input
                             type="text"
                             value={inputFocused.editPercent ? editValues.percent : formatInputValue(editValues.percent)}
-                            onChange={(e) =>
-                              setEditValues((prev) => ({ ...prev, percent: parseInputValue(e.target.value) }))
-                            }
+                            onChange={(e) => setEditValues((prev) => ({ ...prev, percent: e.target.value }))}
                             onFocus={() => setInputFocused((prev) => ({ ...prev, editPercent: true }))}
                             onBlur={() => setInputFocused((prev) => ({ ...prev, editPercent: false }))}
                             className="w-full p-1 border border-gray-300 rounded text-sm"
@@ -373,9 +366,7 @@ export function WalletView({ account }: { account: string }) {
                                 ? editValues.totalPoints
                                 : formatInputValue(editValues.totalPoints)
                             }
-                            onChange={(e) =>
-                              setEditValues((prev) => ({ ...prev, totalPoints: parseInputValue(e.target.value) }))
-                            }
+                            onChange={(e) => setEditValues((prev) => ({ ...prev, totalPoints: e.target.value }))}
                             onFocus={() => setInputFocused((prev) => ({ ...prev, editTotalPoints: true }))}
                             onBlur={() => setInputFocused((prev) => ({ ...prev, editTotalPoints: false }))}
                             className="w-full p-1 border border-gray-300 rounded text-sm"
