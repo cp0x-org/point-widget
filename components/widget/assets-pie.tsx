@@ -2,10 +2,10 @@
 
 import { Legend, Pie, PieChart, ResponsiveContainer, Tooltip, Cell } from 'recharts';
 
-interface PieData {
+type PieData = {
   name: string;
   value: number;
-}
+};
 
 interface AssetsPieProps {
   data: PieData[];
@@ -21,22 +21,13 @@ export default function AssetsPie({ data }: AssetsPieProps) {
   return (
     <ResponsiveContainer width="100%" height={400}>
       <PieChart>
-        <Pie
-          data={data}
-          cx="50%"
-          cy="50%"
-          outerRadius={150}
-          fill="#8884d8"
-          dataKey="value"
-          nameKey="name"
-          label={(entry) => entry.name}
-        >
+        <Pie data={data} cx="50%" cy="50%" outerRadius="70%" fill="#8884d8" dataKey="value" nameKey="name">
           {data.map((entry, index) => (
             <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
           ))}
         </Pie>
         <Tooltip formatter={(value: number) => `$${value.toFixed(2)}`} />
-        <Legend layout="vertical" align="right" verticalAlign="middle" />
+        <Legend wrapperStyle={{ overflowWrap: 'anywhere', maxHeight: 100, overflowY: 'auto' }} />
       </PieChart>
     </ResponsiveContainer>
   );

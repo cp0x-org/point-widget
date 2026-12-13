@@ -1,22 +1,22 @@
+import { readFile } from 'node:fs/promises';
 import type { NextApiRequest, NextApiResponse } from 'next';
-import axios from 'axios';
 
+import { readSnapshot, walletId } from '@/lib/points';
+
+// Only operator-published data for the widget's configured wallet is public.
+// The former rewards program is closed. No exchange credential is needed.
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  if (req.method !== 'GET') {
-    return res.status(405).json({ message: 'Method not allowed' });
-  }
-
+  res.setHeader('Cache-Control', 'private, no-store');
+  if (req.method !== 'GET') return res.status(405).json({ message: 'Method not allowed' });
+  const file = process.env.POINTS_SNAPSHOT_FILE;
+  if (!file) return res.status(200).json({ status: 'inactive' });
+  const wallet = walletId(process.env.NEXT_PUBLIC_WALLET_ADDRESS);
+  if (!wallet || walletId(req.query.account) !== wallet) return res.status(404).json({ status: 'unavailable' });
   try {
-    const response = await axios.get('https://api.extended.exchange/api/v1/user/rewards/leaderboard/stats', {
-      headers: {
-        'X-Api-Key': process.env.EXTENDED_API_KEY,
-        Accept: 'application/json',
-      },
-    });
-
-    res.status(200).json(response.data);
-  } catch (error) {
-    console.error('Error fetching user points:', error);
-    res.status(500).json({ message: 'Internal server error' });
+    const snapshot = readSnapshot(JSON.parse(await readFile(file, 'utf8')), wallet);
+    if (snapshot) return res.status(200).json({ status: 'OK', data: snapshot });
+  } catch {
+    return res.status(503).json({ status: 'unavailable' });
   }
+  return res.status(503).json({ status: 'unavailable' });
 }

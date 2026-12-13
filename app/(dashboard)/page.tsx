@@ -2,8 +2,8 @@ import Treasure from '@/components/widget/treasure';
 import { generateMetadata } from '@/lib/metadata';
 
 export const metadata = generateMetadata({
-  title: 'Template',
-  description: 'Template',
+  title: 'Point balances',
+  description: 'Review point balances and model valuations for this wallet.',
 });
 
 export default function Page() {

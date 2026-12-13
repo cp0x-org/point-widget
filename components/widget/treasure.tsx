@@ -1,11 +1,12 @@
 'use client';
 
+import { useState } from 'react';
 import { useGetPortfolio } from '@/services/octav/loader';
-import Image from 'next/image';
-import { Asset, ChainSummary } from '@/types/portfolio';
-import AssetsPie from './assets-pie';
-import { useState, useEffect, useMemo } from 'react';
 import { useUserPoints } from '@/hooks/useUserPoints';
+import { usePointBook } from '@/hooks/usePointBook';
+import { amount, holdings, priceScenario, walletId, type Project } from '@/lib/points';
+import PointBalances from './point-balances';
+import AssetsPie from './assets-pie';
 
 // Utility function to format numbers with commas and proper decimal points
 const formatNumber = (value: number, decimals: number = 2): string => {
@@ -18,8 +19,8 @@ const formatNumber = (value: number, decimals: number = 2): string => {
 // Function to format input values for display on blur
 const formatInputValue = (value: string): string => {
   if (!value) return '';
-  const num = parseFloat(value.replace(/,/g, ''));
-  return isNaN(num) ? value : num.toLocaleString('en-US');
+  const num = Number(value.replace(/,/g, ''));
+  return Number.isFinite(num) ? num.toLocaleString('en-US', { maximumSignificantDigits: 15 }) : value;
 };
 
 // Function to parse formatted input back to plain number string
@@ -27,47 +28,25 @@ const parseInputValue = (value: string): string => {
   return value.replace(/,/g, '');
 };
 
-interface AssetByProtocol {
-  name: string;
-  key: string;
-  value: string;
-  imgSmall: string;
-  imgLarge: string;
-  totalCostBasis: string;
-  totalClosedPnl: string;
-  totalOpenPnl: string;
-}
-
-interface Project {
-  id: number;
-  name: string;
-  fdv: number;
-  percent: number;
-}
-
-interface Project {
-  id: number;
-  name: string;
-  fdv: number;
-  percent: number;
-  totalPoints: number;
-  pointPrice: number;
-}
-
 export default function Treasure() {
-  const { data, isLoading, error } = useGetPortfolio({
-    address: process.env.NEXT_PUBLIC_WALLET_ADDRESS as string,
-    includeImages: true,
-    includeExplorerUrls: true,
-    waitForSync: true,
-  });
+  const wallet = walletId(process.env.NEXT_PUBLIC_WALLET_ADDRESS);
+  if (!wallet)
+    return (
+      <p className="p-6" role="alert">
+        Configure a wallet to load point balances.
+      </p>
+    );
+  return <WalletView key={wallet} account={wallet} />;
+}
 
-  const { data: userPoints, loading: isLoadingPoints } = useUserPoints();
-
-  const [customAssets, setCustomAssets] = useState<
-    { id: number; name: string; quantity: number; price: number; hasProject: boolean }[]
-  >([]);
-  const [projects, setProjects] = useState<Record<string, Project>>({});
+export function WalletView({ account }: { account: string }) {
+  const { data, isLoading, error } = useGetPortfolio(
+    { address: account, includeImages: true, includeExplorerUrls: true, waitForSync: true },
+    { retry: false }
+  );
+  const source = useUserPoints(account);
+  const { book, save, previous, scenarios, error: storageError } = usePointBook(account);
+  const [validation, setValidation] = useState('');
   const [projectName, setProjectName] = useState('');
   const [projectFDV, setProjectFDV] = useState('');
   const [tokenPercent, setTokenPercent] = useState('');
@@ -101,167 +80,54 @@ export default function Treasure() {
     editTotalPoints: false,
   });
 
-  useEffect(() => {
-    try {
-      const savedCustomAssets = localStorage.getItem('customAssets');
-      if (savedCustomAssets) {
-        setCustomAssets(JSON.parse(savedCustomAssets));
-      }
-      const projects = localStorage.getItem('projects');
-      if (projects) {
-        setProjects(JSON.parse(projects));
-      }
-    } catch (e) {
-      console.error('Failed to load custom assets from localStorage', e);
+  if (!book) return <p role="status">{storageError || 'Loading balances…'}</p>;
+  const projects = book.projects;
+  const rows = holdings(book, source.data);
+  const matched = data && walletId(data.address) === account;
+  const apiAssets = matched
+    ? Object.values(data.assetByProtocols ?? {}).flatMap((asset) => {
+        const value = amount(asset.value);
+        return value !== null && value > 0 ? [{ name: asset.name, value }] : [];
+      })
+    : [];
+  const priced = rows.flatMap((row) =>
+    row.value !== null && row.value > 0
+      ? [
+          {
+            name: row.name + ' · ' + (row.origin === 'manual' ? 'Manual' : source.data?.provider),
+            value: row.value,
+          },
+        ]
+      : []
+  );
+  const assetsPieData = [...apiAssets, ...priced];
+  const saveScenario = (p: Project | null) => {
+    if (!p) {
+      setValidation('Check the name, FDV, percentage (0 to 100) and positive total supply.');
+      return false;
     }
-  }, []);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('customAssets', JSON.stringify(customAssets));
-    } catch (e) {
-      console.error('Failed to save custom assets to localStorage', e);
+    if (Object.values(projects).some((item) => item.id !== p.id && item.name === p.name)) {
+      setValidation('That scenario name is already in use.');
+      return false;
     }
-  }, [customAssets]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('projects', JSON.stringify(projects));
-    } catch (e) {
-      console.error('Failed to save projects to localStorage', e);
-    }
-  }, [projects]);
-
-  // Sync userPoints with customAssets when data is loaded
-  useEffect(() => {
-    if (userPoints && !isLoadingPoints) {
-      const newCustomAssets = [...customAssets];
-
-      userPoints.forEach((userPoint: any) => {
-        // Check if this asset is not already in customAssets
-        const existingAsset = newCustomAssets.find((asset) => asset.name === userPoint.name);
-
-        if (!existingAsset) {
-          // Find matching project by name
-          const matchingProject = Object.values(projects).find(
-            (project) => project.name.trim() === userPoint.name.trim()
-          );
-
-          // Add to customAssets
-          const newAsset = {
-            id: Date.now() + Math.random(), // Ensure unique ID
-            name: userPoint.name,
-            quantity: userPoint.quantity || 0,
-            price: matchingProject ? matchingProject.pointPrice : 0,
-            hasProject: !!matchingProject,
-          };
-          newCustomAssets.push(newAsset);
-        } else {
-          // Update existing asset with project info if project was added
-          const matchingProject = Object.values(projects).find(
-            (project) => project.name.trim() === userPoint.name.trim()
-          );
-          const existingAssetIndex = newCustomAssets.findIndex((asset) => asset.name === userPoint.name);
-
-          if (existingAssetIndex !== -1) {
-            newCustomAssets[existingAssetIndex] = {
-              ...newCustomAssets[existingAssetIndex],
-              price: matchingProject ? matchingProject.pointPrice : 0,
-              hasProject: !!matchingProject,
-            };
-          }
-        }
-      });
-
-      // Update customAssets if we found new matches or updates
-      if (
-        newCustomAssets.length !== customAssets.length ||
-        newCustomAssets.some(
-          (asset, index) =>
-            !customAssets[index] ||
-            asset.hasProject !== customAssets[index]?.hasProject ||
-            asset.price !== customAssets[index]?.price
-        )
-      ) {
-        setCustomAssets(newCustomAssets);
-      }
-    }
-  }, [userPoints, isLoadingPoints, projects]);
-
-  const apiAssets = useMemo(() => {
-    if (!data?.assetByProtocols) {
-      return [];
-    }
-    const assets = Object.values(data.assetByProtocols) as AssetByProtocol[];
-    return assets.map((asset) => ({
-      name: asset.name,
-      value: parseFloat(asset.value),
-    }));
-  }, [data]);
-
-  const assetsPieData = useMemo(() => {
-    const customAssetsForPie = customAssets.map(({ name, quantity, price }) => ({ name, value: quantity * price }));
-    return [...apiAssets, ...customAssetsForPie];
-  }, [apiAssets, customAssets]);
-
+    setValidation('');
+    return save({ ...book, projects: { ...projects, [p.id]: p } });
+  };
   const handleAddProjectData = () => {
-    if (projectName && projectFDV && tokenPercent && totalPoints) {
-      const fdv = parseFloat(projectFDV);
-      const percent = parseFloat(tokenPercent);
-      const points = parseFloat(totalPoints);
-      if (!isNaN(fdv) && !isNaN(percent) && !isNaN(points)) {
-        const price = (fdv * (percent / 100)) / points;
-        const newProject: Project = {
-          id: Date.now(),
-          name: projectName,
-          fdv: fdv,
-          percent: percent,
-          totalPoints: points,
-          pointPrice: price,
-        };
-        setProjects((prev) => ({
-          ...prev,
-          [newProject.name]: newProject,
-        }));
-
-        // Update existing custom assets that match this project name
-        setCustomAssets((prevAssets) =>
-          prevAssets.map((asset) => (asset.name === projectName ? { ...asset, price: price, hasProject: true } : asset))
-        );
-
-        setProjectName('');
-        setProjectFDV('');
-        setTokenPercent('');
-        setTotalPoints('');
-      }
+    const project = priceScenario(Date.now(), projectName, projectFDV, tokenPercent, totalPoints);
+    if (saveScenario(project)) {
+      setProjectName('');
+      setProjectFDV('');
+      setTokenPercent('');
+      setTotalPoints('');
     }
   };
-
   const handleDeleteProject = (id: number) => {
-    setProjects((prev) => {
-      const updated = { ...prev };
-      let projectName = '';
-
-      // Find project name before deleting
-      for (const key in updated) {
-        if (updated[key].id === id) {
-          projectName = updated[key].name;
-          delete updated[key];
-          break;
-        }
-      }
-
-      // Update related custom assets to not have project
-      if (projectName) {
-        setCustomAssets((prevAssets) =>
-          prevAssets.map((asset) => (asset.name === projectName ? { ...asset, price: 0, hasProject: false } : asset))
-        );
-      }
-
-      return updated;
-    });
+    const remaining = { ...projects };
+    delete remaining[id];
+    const links = Object.fromEntries(Object.entries(book.links).filter(([, choice]) => choice !== id));
+    save({ ...book, projects: remaining, links });
   };
-
   const handleEditProject = (project: Project) => {
     setEditingProject(project.id);
     setEditValues({
@@ -273,67 +139,9 @@ export default function Treasure() {
   };
 
   const handleSaveProject = (id: number) => {
-    const fdv = parseFloat(editValues.fdv);
-    const percent = parseFloat(editValues.percent);
-    const totalPoints = parseFloat(editValues.totalPoints);
-
-    if (!editValues.name.trim() || isNaN(fdv) || isNaN(percent) || isNaN(totalPoints)) {
-      return;
-    }
-
-    const pointPrice = (fdv * (percent / 100)) / totalPoints;
-
-    setProjects((prev) => {
-      const updated = { ...prev };
-
-      // Find the current project to update
-      for (const key in updated) {
-        if (updated[key].id === id) {
-          const oldName = updated[key].name;
-
-          // Delete the old key if name changed
-          if (oldName !== editValues.name) {
-            delete updated[key];
-          }
-
-          // Add the updated project
-          updated[editValues.name] = {
-            id,
-            name: editValues.name,
-            fdv,
-            percent,
-            totalPoints,
-            pointPrice,
-          };
-
-          // Update custom assets if name changed
-          if (oldName !== editValues.name) {
-            setCustomAssets((prevAssets) =>
-              prevAssets.map((asset) =>
-                asset.name === oldName
-                  ? { ...asset, name: editValues.name, price: pointPrice, hasProject: true }
-                  : asset
-              )
-            );
-          } else {
-            // Update price if other values changed
-            setCustomAssets((prevAssets) =>
-              prevAssets.map((asset) =>
-                asset.name === editValues.name ? { ...asset, price: pointPrice, hasProject: true } : asset
-              )
-            );
-          }
-
-          break;
-        }
-      }
-
-      return updated;
-    });
-
-    setEditingProject(null);
+    const p = priceScenario(id, editValues.name, editValues.fdv, editValues.percent, editValues.totalPoints);
+    if (saveScenario(p)) setEditingProject(null);
   };
-
   const handleCancelEdit = () => {
     setEditingProject(null);
     setEditValues({
@@ -344,25 +152,61 @@ export default function Treasure() {
     });
   };
 
-  if (isLoading) return <p>Loading...</p>;
-
-  if (error) {
-    return (
-      <div className="p-4 border border-red-300 bg-red-50 rounded-md">
-        <p className="font-semibold text-red-800">Error</p>
-        <p className="text-red-600">{error.message}</p>
-      </div>
-    );
-  }
-
   return (
-    <div className="h-screen overflow-y-auto p-6 space-y-6">
+    <div className="h-[calc(100dvh-6rem)] overflow-y-auto space-y-6 p-3 sm:p-6">
+      {storageError && (
+        <p role="alert" className="text-red-800">
+          {storageError}
+        </p>
+      )}
+      <PointBalances
+        book={book}
+        save={save}
+        previous={previous}
+        rows={rows}
+        snapshot={source.data}
+        loading={source.loading}
+        failed={source.failed}
+        refresh={source.refresh}
+      />
       <div className="space-y-3">
-        <h3 className="text-lg font-semibold text-gray-800">Assets by Protocol</h3>
-        <div className="bg-white border border-gray-200 rounded-lg p-4 hover:shadow-lg transition-shadow">
+        <h3 className="text-lg font-semibold text-gray-800">Portfolio and selected point estimates</h3>
+        <p className="text-sm text-gray-700">
+          {isLoading
+            ? 'Loading portfolio…'
+            : error || !matched
+              ? 'Portfolio unavailable. Only selected scenarios are shown.'
+              : 'Point values are estimates based on your selected scenarios.'}
+        </p>
+        <div className="bg-white border border-gray-200 rounded-lg p-4">
           <AssetsPie data={assetsPieData} />
         </div>
       </div>
+      {scenarios.length > 0 && (
+        <section className="space-y-2 rounded-lg border bg-white p-4 text-gray-800">
+          <h3 className="font-semibold">Older scenarios</h3>
+          <p className="text-sm">Review the inputs and save a new scenario for this wallet.</p>
+          {scenarios.map((p, i) => (
+            <button
+              className="mr-3 break-all text-blue-700"
+              key={i}
+              onClick={() => {
+                setProjectName(p.name);
+                setProjectFDV(String(p.fdv));
+                setTokenPercent(String(p.percent));
+                setTotalPoints(String(p.totalPoints));
+              }}
+            >
+              Use inputs from {p.name}
+            </button>
+          ))}
+        </section>
+      )}
+      {validation && (
+        <p role="alert" className="text-red-800">
+          {validation}
+        </p>
+      )}
       <div className="space-y-3 bg-white border border-gray-200 rounded-lg p-4">
         <h3 className="text-lg font-semibold text-gray-800">Project Configuration</h3>
         <div className="grid grid-cols-1 md:grid-cols-5 gap-4 items-end">
@@ -426,9 +270,9 @@ export default function Treasure() {
           </div>
           <button
             onClick={handleAddProjectData}
-            className="bg-blue-500 text-white p-2 rounded-md hover:bg-blue-600 transition-colors md:mt-6"
+            className="bg-blue-700 text-white p-2 rounded-md hover:bg-blue-600 transition-colors md:mt-6"
           >
-            Add Project Data
+            Save scenario
           </button>
         </div>
       </div>
@@ -554,42 +398,6 @@ export default function Treasure() {
           </div>
         </div>
       )}
-
-      <div className="space-y-3">
-        <h3 className="text-lg font-semibold text-gray-800">My Custom Assets</h3>
-        <div className="bg-white border border-gray-200 rounded-lg p-4 overflow-x-auto">
-          <table className="w-full text-left">
-            <thead>
-              <tr className="border-b">
-                <th className="p-2 font-semibold text-gray-600">Name</th>
-                <th className="p-2 font-semibold text-gray-600">Quantity</th>
-                <th className="p-2 font-semibold text-gray-600">Price</th>
-                <th className="p-2 font-semibold text-gray-600">Total Value</th>
-              </tr>
-            </thead>
-            <tbody>
-              {customAssets.length > 0 ? (
-                customAssets.map((asset) => (
-                  <tr key={asset.id} className="border-b hover:bg-gray-50">
-                    <td className="p-2 font-medium text-gray-800">{asset.name}</td>
-                    <td className="p-2 text-gray-600">{formatNumber(asset.quantity)}</td>
-                    <td className="p-2 text-gray-600">{asset.hasProject ? `$${formatNumber(asset.price, 6)}` : '-'}</td>
-                    <td className="p-2 text-gray-600">
-                      {asset.hasProject ? `$${formatNumber(asset.quantity * asset.price)}` : '-'}
-                    </td>
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td colSpan={4} className="p-4 text-center text-gray-500">
-                    No custom assets yet
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
     </div>
   );
 }

@@ -1,36 +1,28 @@
-import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import axios from 'axios';
 
-export function useUserPoints() {
-  const [data, setData] = useState<{ name: string; quantity: number }[] | null>(null);
-  const [loading, setLoading] = useState(true);
+import { readSnapshot, walletId } from '@/lib/points';
 
-  useEffect(() => {
-    const fetchUserPoints = async () => {
-      try {
-        const response = await axios.get('/api/user-points');
-
-        if (response.data.status === 'OK') {
-          const totalPoints = parseInt(response.data.data.totalPoints);
-          setData([
-            { name: 'backpack points', quantity: 32000 },
-            { name: 'extended points', quantity: totalPoints },
-          ]);
-        }
-      } catch (error) {
-        console.error('Error fetching user points:', error);
-        // Fallback to mock data on error
-        setData([
-          { name: 'backpack points', quantity: 32000 },
-          { name: 'extended points', quantity: 8000 },
-        ]);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchUserPoints();
-  }, []);
-
-  return { data, loading };
+export function useUserPoints(wallet: string) {
+  const account = walletId(wallet);
+  const query = useQuery({
+    queryKey: ['published-points', account],
+    enabled: !!account,
+    retry: false,
+    networkMode: 'always',
+    queryFn: async ({ signal }) => {
+      const { data } = await axios.get('/api/user-points', { params: { account }, signal, timeout: 15000 });
+      if (data?.status === 'inactive') return null;
+      const snapshot = data?.status === 'OK' ? readSnapshot(data.data, account) : null;
+      if (!snapshot) throw new Error('Point balances are unavailable for this account.');
+      return snapshot;
+    },
+  });
+  const loading = query.isFetching;
+  return {
+    data: !loading && !query.isError && query.data?.account === account ? query.data : null,
+    loading,
+    failed: query.isError,
+    refresh: () => query.refetch(),
+  };
 }

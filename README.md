@@ -69,30 +69,54 @@ Create a `.env.local` file in the root directory with the following variables:
 # Octav API Key (REQUIRED for Octav API)
 # Get your API key at https://data.octav.fi
 OCTAV_API_KEY=your_octav_api_key_here
-EXTENDED_API_KEY="your_extended_api_key_here"
+# Optional. Supply only data intended for public display.
+POINTS_SNAPSHOT_FILE=
 NEXT_PUBLIC_WALLET_ADDRESS="your_wallet_address_here"
 ```
 
-## 📘 Usage Guide
-1) Configure Your Projects
-    For the widget to work correctly, you need to set the following project parameters:
-    * **Project Name** — a unique name of the project. It must match the asset name returned by the points source API.
-    * **FDV (Fully Diluted Valuation)** — the expected fully diluted valuation of the token.
-    * **Token Percentage** — the percentage of tokens being distributed.
-    * **Total Points** — the total number of points available for this project.
+## Using the widget
 
-2) How Data Loading Works
+Set `NEXT_PUBLIC_WALLET_ADDRESS` to one EVM wallet at build time. The portfolio
+and point balances load independently. The former Extended rewards program
+is closed. No exchange credential is needed.
 
-    * If a project is not configured, only the raw data from the source will be used (e.g., the number of tokens or points).
-    The source can be anything — you can add or adjust it to pull data from any provider.
+1. Enter a manual holding or publish a snapshot. Older balances remain
+   available for review and can include examples. Use **Copy as manual**
+   only after verifying the wallet and quantity.
+2. Enter a scenario name, assumed FDV, allocation percentage and total
+   points. Price per point is `FDV × (percentage / 100) ÷ total points`.
+3. Select a scenario on a holding to include its estimated value in the
+   chart. Manual and published rows remain separate. Select just one if
+   they represent the same holding.
 
-    * If a project is configured and its name matches the token name from the source:
-      * The token price and the estimated total value of the points are automatically fetched.
-      * The system calculates the approximate value of the project based on the provided parameters.
+### Published data
 
-All of this is visualized in a chart, showing the total value across your configured projects.
+Optionally set the server's `POINTS_SNAPSHOT_FILE` to a readable JSON file.
+The server reads it on request and returns the normalized fields for the
+configured wallet. This endpoint is public. Never supply credentials.
 
-## Examples
+```json
+{
+  "account": "0x0000000000000000000000000000000000000011",
+  "provider": "Example",
+  "release": "season-1",
+  "observedAt": "2026-10-20T00:00:00Z",
+  "points": [{ "id": "reward", "name": "Example points", "quantity": "17" }]
+}
+```
+
+Choose **Refresh balances** to load new quantities. A failed read excludes
+published estimates until a valid response arrives. A new wallet, provider,
+release or instrument requires its own scenario selection. See [point provenance](docs/points-provenance.md).
+
+### Checks
+
+With Node 22 run `pnpm test` and `pnpm lint`. Configure a test wallet, then run
+`pnpm build` and `pnpm test:layout` with Playwright Chromium installed.
+
+## Historical screenshots
+
+The following examples show the previous version.
 
 ![One Missing Project Configuration](./docs/extended_only.jpg)
 
