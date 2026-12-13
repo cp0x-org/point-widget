@@ -56,10 +56,12 @@ export function editableAmount(n: number): string {
 }
 
 // Only the interactive editor accepts a leading decimal point.
-export function editorAmount(input: string | number): number | null {
+export function editorAmount(input: string | number, field: 'scenario' | 'quantity' = 'scenario'): number | null {
   if (typeof input !== 'string') return amount(input);
   const text = input.trim().replace(/^\.(?=\d)/, '0.');
-  const grouped = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(text);
+  // Only scenarios format thousands on blur. A decimal keyboard can
+  // produce a comma for a fraction in a manual balance.
+  const grouped = field === 'scenario' && /^[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/.test(text);
   return amount(grouped ? text.replace(/,/g, '') : text);
 }
 

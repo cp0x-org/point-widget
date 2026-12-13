@@ -147,6 +147,14 @@ export default defineScenario('balances', async runtime => {
   if(!within)throw Error('manual tooltip outside the viewport');
   await page.evaluate(()=>Object.defineProperty(window.crypto,'randomUUID',{value:undefined,configurable:true}));
   await page.getByLabel('Manual asset').fill('Small');
+  for(const ambiguous of ['0,001','1,234']){
+    const snapshot=await page.evaluate(()=>JSON.stringify(localStorage));
+    await page.getByLabel('Quantity',{exact:true}).fill(ambiguous);
+    await click('Add balance');
+    if(await page.evaluate(()=>JSON.stringify(localStorage))!==snapshot)throw Error('comma input changed saved balances');
+    if(await page.getByLabel('Quantity',{exact:true}).inputValue()!==ambiguous)throw Error('invalid input disappeared');
+    await page.getByRole('alert').filter({hasText:/decimal point/}).waitFor({timeout:4000});
+  }
   await page.getByLabel('Quantity',{exact:true}).fill('0.0000001');
   await click('Add balance');
   const small=page.locator('[data-origin="manual"]').filter({hasText:'Small'});

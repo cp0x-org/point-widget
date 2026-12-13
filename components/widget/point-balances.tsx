@@ -35,9 +35,9 @@ export default function PointBalances({
 
   function store(id: string, name: string, raw: string | number) {
     if (!writable) return;
-    const n = editorAmount(raw);
+    const n = editorAmount(raw, 'quantity');
     if (!name.trim() || n === null) {
-      setWarning('Enter a name and a non-negative quantity.');
+      setWarning('Enter a name and a non-negative quantity. Use a decimal point and no commas.');
       return;
     }
     const entry = { id, name: name.trim(), quantity: n };

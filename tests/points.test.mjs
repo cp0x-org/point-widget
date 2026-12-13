@@ -175,3 +175,15 @@ test('undefined prices, duplicate IDs and overflow cannot enter the chart', () =
   book.manual = [manual, manual];
   assert.throws(() => bookFromStorage(JSON.stringify(book), wallet));
 });
+
+test('manual balances never read a decimal comma as a grouping separator',()=>{
+  for(const input of ['0,001','00,001','01,001','0,001,000','0,001.5']){
+    assert.equal(editor.editorAmount(input),null);
+  }
+  assert.equal(editor.editorAmount('1,234,567.50'),1234567.5);
+  for(const input of ['0,001','1,234','12,345','1,234,567']){
+    assert.equal(editor.editorAmount(input,'quantity'),null);
+  }
+  assert.equal(editor.editorAmount('.001','quantity'),0.001);
+  assert.equal(editor.editorAmount('1234.567','quantity'),1234.567);
+});
