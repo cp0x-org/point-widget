@@ -15,13 +15,19 @@ export default defineScenario('balances', async runtime => {
   let count = null;
   let release = 'Season one';
   let wrong = false;
-  await page.route('**/api/portfolio?*', r => r.fulfill({status:503,json:{message:'Offline'}}));
+  let portfolio=false;
+  let collision=false;
+  await page.route('**/api/portfolio?*', r => {
+    const address=new URL(r.request().url()).searchParams.get('addresses');
+    return portfolio ? r.fulfill({json:[{address,assetByProtocols:{remote:{name:'Remote portfolio',value:25}}}]})
+      : r.fulfill({status:503,json:{message:'Offline'}});
+  });
   await page.route('**/api/user-points?*', r => {
     if (count === null) return r.fulfill({status:503,json:{}});
     const account = new URL(r.request().url()).searchParams.get('account');
     return r.fulfill({json:{status:'OK',data:{
       account:wrong ? 'not-the-wallet' : account, provider:'Rewards',release,observedAt:'2026-11-10T12:00:00Z',
-      points:[{id:'asset-1',name:'Round',quantity:count}]
+      points:(collision?['asset-2','asset-1']:['asset-1']).map(id=>({id,name:'Round',quantity:count}))
     }}});
   });
   await runtime.goto('index.html');
@@ -79,4 +85,69 @@ export default defineScenario('balances', async runtime => {
   await refresh();
   await page.getByText(/Source unavailable/).waitFor({timeout:6000});
   if(await page.locator('[data-origin="source"]').count()) throw Error('mismatched wallet accepted');
+  wrong=false;
+  collision=true;
+  release='Season one';
+  portfolio=true;
+  await page.reload();
+  await wait('[data-origin="source"] [data-estimate="38"]');
+  await page.getByText('Remote portfolio', {exact:true}).first().waitFor({timeout:6000});
+  portfolio=false;
+  const failed=page.waitForResponse(r=>r.url().includes('/api/portfolio?')&&r.status()===503,{timeout:6000});
+  await page.evaluate(()=>window.dispatchEvent(new Event('visibilitychange')));
+  await failed;
+  await page.getByText(/Portfolio unavailable/).waitFor({timeout:6000});
+  if(await page.getByText('Remote portfolio',{exact:true}).count()) throw Error('stale portfolio counted');
+  await wait('[data-origin="source"] [data-estimate="38"]');
+  const published=page.locator('[data-origin="source"]');
+  for (const id of ['asset-1','asset-2']) {
+    const target=published.filter({hasText:id});
+    if(await target.count()!==1)throw Error('source ID missing from balance');
+    if(!(await target.locator('select').getAttribute('aria-label')).includes(id))throw Error('ambiguous selector');
+    await target.locator('select').selectOption({label:'Round'});
+    await page.locator('.recharts-legend-item').filter({hasText:id}).waitFor({timeout:6000});
+  }
+  await fit('same-name');
+  await page.evaluate(()=>Object.defineProperty(window.crypto,'randomUUID',{value:undefined,configurable:true}));
+  await page.getByLabel('Manual asset').fill('Small');
+  await page.getByLabel('Quantity',{exact:true}).fill('0.0000001');
+  await click('Add balance');
+  const small=page.locator('[data-origin="manual"]').filter({hasText:'Small'});
+  await small.getByRole('button',{name:'Edit'}).click({timeout:5000});
+  if(await page.getByLabel('Quantity',{exact:true}).inputValue()!=='0.0000001')throw Error('small number changed');
+  await click('Save balance');
+  await page.fill('#projectName','Fractional');
+  await page.fill('#projectFDV','0.0000001');
+  await page.fill('#tokenPercent','.5');
+  await page.fill('#totalPoints','5');
+  await click('Save scenario');
+  const scenario=page.locator('tbody tr').filter({hasText:'Fractional'});
+  await scenario.getByRole('button',{name:'Edit'}).click({timeout:5000});
+  const editor=page.locator('tbody tr').filter({has:page.locator('input[value="Fractional"]')});
+  await editor.getByRole('button',{name:'Save',exact:true}).click({timeout:5000});
+  await scenario.getByRole('button',{name:'Edit'}).waitFor({timeout:5000});
+  const mixed=JSON.stringify([null, {name:'Bad ',quantity:5}, {name:'Older balance',quantity:7}]);
+  const projects=JSON.stringify({bad:null,valid:{id:8,name:'Prior',fdv:10,percent:1,totalPoints:100}});
+  await page.evaluate(([balances,projects])=>{
+    localStorage.setItem('customAssets',balances);
+    localStorage.setItem('projects',projects);
+  },[mixed,projects]);
+  await page.reload();
+  await page.getByText(/Older balance · 7/).waitFor({timeout:6000});
+  await page.getByText('Use inputs from Prior').waitFor({timeout:6000});
+  await page.getByText(/older records could not be read/i).waitFor({timeout:6000});
+  await fit('partial-migration');
+  portfolio=true;
+  await page.evaluate(()=>localStorage.setItem(Object.keys(localStorage).find(k=>k.startsWith('points:v2:')),'{bad'));
+  await page.reload();
+  await wait('[data-origin="source"] [data-quantity="19"]');
+  await page.getByText('Remote portfolio',{exact:true}).first().waitFor({timeout:6000});
+  if(await page.locator('[data-origin="manual"]').count()||await page.locator('[data-origin] select:enabled').count())
+    throw Error('unavailable storage accepted changes');
+  if(await page.locator('#projectName:enabled, form button:enabled, [data-review] button:enabled').count())
+    throw Error('writable controls after storage failure');
+  if(!await page.evaluate(([b,p])=>localStorage.getItem('customAssets')===b && localStorage.getItem('projects')===p &&
+     localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('points:v2:')))==='{bad',[mixed,projects]))
+    throw Error('original data changed');
+  await fit('read-only');
 });

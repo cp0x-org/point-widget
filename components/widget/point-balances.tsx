@@ -1,9 +1,10 @@
 import { useState } from 'react';
 
-import { amount, type Book, type Holding, type Snapshot } from '@/lib/points';
+import { editableAmount, editorAmount, manualID, type Book, type Holding, type Snapshot } from '@/lib/points';
 
 type Props = {
   book: Book;
+  writable: boolean;
   save: (book: Book) => boolean;
   rows: Holding[];
   previous: Book['manual'];
@@ -16,14 +17,25 @@ type Props = {
 const decimal = (n: number) => n.toLocaleString('en-US', { maximumSignificantDigits: 15 });
 const input = 'min-w-0 rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900';
 
-export default function PointBalances({ book, save, rows, previous, snapshot, loading, failed, refresh }: Props) {
+export default function PointBalances({
+  book,
+  writable,
+  save,
+  rows,
+  previous,
+  snapshot,
+  loading,
+  failed,
+  refresh,
+}: Props) {
   const [label, setLabel] = useState('');
   const [quantity, setQuantity] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
   const [warning, setWarning] = useState('');
 
   function store(id: string, name: string, raw: string | number) {
-    const n = amount(raw);
+    if (!writable) return;
+    const n = editorAmount(raw);
     if (!name.trim() || n === null) {
       setWarning('Enter a name and a non-negative quantity.');
       return;
@@ -78,25 +90,41 @@ export default function PointBalances({ book, save, rows, previous, snapshot, lo
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          store(editing ?? crypto.randomUUID(), label, quantity);
+          if (!writable) return;
+          const id = editing ?? manualID(book.manual);
+          if (!id) {
+            setWarning('Could not generate a new balance ID in this browser.');
+            return;
+          }
+          store(id, label, quantity);
         }}
         className="flex flex-wrap items-end gap-3"
       >
         <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
           Manual asset
-          <input className={input} value={label} onChange={(e) => setLabel(e.target.value)} required />
+          <input
+            disabled={!writable}
+            className={input}
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            required
+          />
         </label>
         <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
           Quantity
           <input
             className={input}
+            disabled={!writable}
             inputMode="decimal"
             value={quantity}
             onChange={(e) => setQuantity(e.target.value)}
             required
           />
         </label>
-        <button className="rounded-md bg-blue-700 px-3 py-2 text-sm font-semibold text-white">
+        <button
+          disabled={!writable}
+          className="disabled:opacity-60 rounded-md bg-blue-700 px-3 py-2 text-sm font-semibold text-white"
+        >
           {editing ? 'Save balance' : 'Add balance'}
         </button>
         {editing && (
@@ -124,7 +152,7 @@ export default function PointBalances({ book, save, rows, previous, snapshot, lo
               className="grid gap-3 py-3 text-sm md:grid-cols-4 md:items-center"
             >
               <div className="min-w-0 break-words">
-                <strong>{row.name}</strong>
+                <strong>{row.displayName}</strong>
                 <p>{row.origin === 'manual' ? 'Manual' : snapshot?.provider + ' · ' + snapshot?.release}</p>
                 {row.origin === 'manual' && (
                   <div className="flex gap-3 text-blue-700">
@@ -132,7 +160,7 @@ export default function PointBalances({ book, save, rows, previous, snapshot, lo
                       onClick={() => {
                         setEditing(row.id);
                         setLabel(row.name);
-                        setQuantity(String(row.quantity));
+                        setQuantity(editableAmount(row.quantity));
                       }}
                     >
                       Edit
@@ -145,7 +173,8 @@ export default function PointBalances({ book, save, rows, previous, snapshot, lo
                 {decimal(row.quantity)} points
               </p>
               <select
-                aria-label={`Scenario for ${row.name} (${row.origin})`}
+                disabled={!writable}
+                aria-label={`Scenario for ${row.displayName} (${row.origin})`}
                 className={input}
                 value={book.links[row.key] ?? ''}
                 onChange={(e) => assign(row.key, e.target.value)}
@@ -185,7 +214,11 @@ export default function PointBalances({ book, save, rows, previous, snapshot, lo
               {book.manual.some((m) => m.id === row.id) ? (
                 <span>Copied</span>
               ) : (
-                <button className="font-semibold text-blue-700" onClick={() => store(row.id, row.name, row.quantity)}>
+                <button
+                  disabled={!writable}
+                  className="font-semibold text-blue-700"
+                  onClick={() => store(row.id, row.name, row.quantity)}
+                >
                   Copy as manual
                 </button>
               )}

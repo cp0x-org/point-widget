@@ -12,6 +12,13 @@ the portfolio and the server's rewards account were never bound together.
 | Valuation | Wallet, scenario ID and selected holding ID | Derive the price from FDV, allocation percentage and program supply. Renames never change balances. |
 | Examples | Tests and documentation only | Never substitute example data for a missing response. |
 
+A failed portfolio refetch excludes the previous values even if the
+query cache retains them. A storage failure disables editing without
+hiding remote balances. An invalid older entry is reported individually.
+Review and import never overwrite either legacy source. A shared display
+name is disambiguated by the instrument ID in both the editor and chart.
+Editing uses plain decimal strings. Source validation remains strict.
+
 The ended rewards integration is retired. An optional operator-provided
 snapshot can publish a whitelisted set of point fields for the configured
 wallet. The endpoint neither accepts a file path from a client nor returns

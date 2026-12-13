@@ -26,7 +26,11 @@ export default function AssetsPie({ data }: AssetsPieProps) {
             <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
           ))}
         </Pie>
-        <Tooltip formatter={(value: number) => `$${value.toFixed(2)}`} />
+        <Tooltip
+          formatter={(value: number) =>
+            `$${value > 0 && value < 0.01 ? value.toLocaleString('en-US', { maximumSignificantDigits: 8 }) : value.toFixed(2)}`
+          }
+        />
         <Legend wrapperStyle={{ overflowWrap: 'anywhere', maxHeight: 100, overflowY: 'auto' }} />
       </PieChart>
     </ResponsiveContainer>

@@ -10,6 +10,49 @@ import {
   walletId,
 } from '../lib/points.ts';
 
+import * as editor from '../lib/points.ts';
+
+test('old holdings and scenarios can be reviewed independently', () => {
+  const rejected = [];
+  const legacy = legacyRows(JSON.stringify([null, { name: 'Bad ', quantity: 5 }, manual]), (index) =>
+    rejected.push(index)
+  );
+  assert.deepEqual(rejected, [0, 1]);
+  assert.deepEqual(
+    legacy.map((row) => row.name),
+    ['Round']
+  );
+  const saved = { id: 1, name: 'Scenario', fdv: 10, percent: 1, totalPoints: 5 };
+  const skipped = [];
+  const projects = editor.legacyProjects(JSON.stringify({ bad: null, good: saved }), (key) => skipped.push(key));
+  assert.deepEqual(skipped, ['bad']);
+  assert.equal(projects[0].name, 'Scenario');
+});
+
+test('editable decimals round-trip without relaxing the source contract', () => {
+  for (const n of [0, 0.5, 1e-7, 7.53e-20, Number.MIN_VALUE, Number.MAX_SAFE_INTEGER]) {
+    const text = editor.editableAmount(n);
+    assert.doesNotMatch(text, /[eE]/);
+    assert.equal(editor.amount(text), n);
+  }
+  assert.equal(editor.amount('.5'), null);
+  assert.equal(editor.amount('1e-7'), null);
+  assert.equal(editor.editorAmount('.5'), 0.5);
+  for (const invalid of ['1e4', '5hi', '1,2.3', '.', '-1', '']) assert.equal(editor.editorAmount(invalid), null);
+});
+
+test('same-name source labels follow the ID rather than order', () => {
+  const rows = [
+    { id: 'one', name: 'Trade', quantity: 9 },
+    { id: 'two', name: 'Trade', quantity: 9 },
+  ];
+  for (const points of [rows, [...rows].reverse()]) {
+    const book = bookFromStorage(null, wallet);
+    const list = holdings(book, readSnapshot({ ...current, points }, wallet));
+    for (const row of list) assert.ok(row.displayName.includes(row.id));
+  }
+});
+
 const wallet = '0x' + 'a'.repeat(40);
 const other = '0x' + 'b'.repeat(40);
 const manual = { id: 'local', name: 'Round', quantity: 8 };

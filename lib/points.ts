@@ -17,6 +17,7 @@ export type Book = {
 };
 export type Holding = Balance & {
   key: string;
+  displayName: string;
   origin: 'manual' | 'source';
   project?: Project;
   value: number | null;
@@ -45,6 +46,28 @@ export function amount(input: unknown): number | null {
   if (!Number.isFinite(value) || value < 0 || value > Number.MAX_SAFE_INTEGER) return null;
   if (value === 0 && typeof input === 'string' && /[1-9]/.test(input)) return null;
   return value;
+}
+
+// Expand small numbers without rounding the stored value to a display precision.
+export function editableAmount(n: number): string {
+  const [digits, exponent] = String(n).split('e-');
+  if (!exponent) return digits;
+  return '0.' + '0'.repeat(Number(exponent) - 1) + digits.replace('.', '');
+}
+
+// Only the interactive editor accepts a leading decimal point.
+export function editorAmount(input: string | number): number | null {
+  return amount(typeof input === 'string' ? input.trim().replace(/^\.(?=\d)/, '0.') : input);
+}
+
+export function manualID(used: Balance[]): string | null {
+  try {
+    const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+    const id = 'manual-' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    return used.some((row) => row.id === id) ? null : id;
+  } catch {
+    return null;
+  }
 }
 
 function balance(input: unknown): Balance | null {
@@ -134,15 +157,32 @@ export function bookFromStorage(text: string | null, wallet: string): Book {
   return { version: 2, account, manual, projects, links };
 }
 
-export function legacyRows(text: string | null): Balance[] {
-  if (!text) return [];
+export function legacyRows(text: string | null, rejected?: (index: number) => void): Balance[] {
+  if (text === null) return [];
   const data: unknown = JSON.parse(text);
   if (!Array.isArray(data)) throw Error('Invalid legacy holdings');
-  return data.map((item, index) => {
-    if (!record(item)) throw Error('Invalid legacy holding');
-    const result = balance({ ...item, id: JSON.stringify(['legacy', index, item.id, item.name, item.quantity]) });
-    if (!result) throw Error('Invalid legacy holding');
-    return result;
+  return data.flatMap((item, index) => {
+    const row = record(item)
+      ? balance({ ...item, id: JSON.stringify(['legacy', index, item.id, item.name, item.quantity]) })
+      : null;
+    if (row) return [row];
+    rejected?.(index);
+    return [];
+  });
+}
+
+export function legacyProjects(text: string | null, rejected?: (key: string) => void): Project[] {
+  if (text === null) return [];
+  const data: unknown = JSON.parse(text);
+  if (!record(data) && !Array.isArray(data)) throw Error('Invalid legacy projects');
+  return Object.entries(data).flatMap(([key, item]) => {
+    const row =
+      record(item) && typeof item.name === 'string' && typeof item.id === 'number'
+        ? priceScenario(item.id, item.name, item.fdv, item.percent, item.totalPoints)
+        : null;
+    if (row) return [row];
+    rejected?.(key);
+    return [];
   });
 }
 
@@ -152,11 +192,19 @@ export function holdings(book: Book, source: Snapshot | null): Holding[] {
     const key = JSON.stringify([book.account, origin, ...identity, row.id]);
     const project = book.projects[book.links[key]];
     const value = project ? row.quantity * project.pointPrice : null;
-    rows.push({ ...row, key, origin, project, value: Number.isFinite(value) ? value : null });
+    rows.push({ ...row, key, displayName: row.name, origin, project, value: Number.isFinite(value) ? value : null });
   }
   for (const row of book.manual) append(row, 'manual', []);
   if (source && source.account === book.account) {
     for (const row of source.points) append(row, 'source', [source.provider, source.release]);
+  }
+  const names = new Map<string, number>();
+  for (const row of rows) {
+    const key = JSON.stringify([row.origin, row.name]);
+    names.set(key, (names.get(key) ?? 0) + 1);
+  }
+  for (const row of rows) {
+    if ((names.get(JSON.stringify([row.origin, row.name])) ?? 0) > 1) row.displayName = row.name + ' · ' + row.id;
   }
   return rows;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { bookFromStorage, bookKey, legacyRows, priceScenario, type Book, type Project } from '@/lib/points';
+import { bookFromStorage, bookKey, legacyRows, legacyProjects, type Book, type Project } from '@/lib/points';
 
 export function usePointBook(account: string) {
   const [book, setBook] = useState<Book | null>(null);
@@ -9,27 +9,31 @@ export function usePointBook(account: string) {
   const original = useRef<string | null>(null);
   const key = bookKey(account);
   useEffect(() => {
+    const issues: string[] = [];
     try {
       original.current = localStorage.getItem(key);
       setBook(bookFromStorage(original.current, account));
     } catch {
-      setError('Could not open this wallet’s point records. Existing data was left untouched.');
-      return;
+      setBook(null);
+      issues.push('Could not open this wallet’s point records. Existing data was left untouched. Editing is disabled.');
+    }
+
+    const rejected: string[] = [];
+    try {
+      setPrevious(legacyRows(localStorage.getItem('customAssets'), (index) => rejected.push('balance ' + (index + 1))));
+    } catch {
+      setPrevious([]);
+      rejected.push('balances');
     }
     try {
-      setPrevious(legacyRows(localStorage.getItem('customAssets')));
-      const prior = localStorage.getItem('projects');
-      if (prior) {
-        const stored = JSON.parse(prior);
-        const candidates = Object.values(stored as Record<string, Project>).map((p) =>
-          priceScenario(p.id, p.name, p.fdv, p.percent, p.totalPoints)
-        );
-        if (candidates.some((p) => !p)) throw Error('invalid record');
-        setScenarios(candidates.filter((p): p is Project => p !== null));
-      }
+      setScenarios(legacyProjects(localStorage.getItem('projects'), (id) => rejected.push('scenario ' + id)));
     } catch {
-      setError('Some older records could not be read. The original storage was preserved.');
+      setScenarios([]);
+      rejected.push('scenarios');
     }
+    if (rejected.length)
+      issues.push('Some older records could not be read (' + rejected.join(', ') + '). Originals preserved.');
+    setError(issues.join(' '));
     function changed(e: StorageEvent) {
       if (e.key === key || e.key === null) {
         setBook(null);
@@ -51,6 +55,7 @@ export function usePointBook(account: string) {
       setBook(updated);
       return true;
     } catch {
+      setBook(null);
       setError('Save failed. Your previous records were preserved. Check browser storage and reload.');
       return false;
     }
